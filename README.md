@@ -1,0 +1,43 @@
+# Declaraciones en cero DGII
+
+## Iniciar
+
+Instala las dependencias de `requirements.txt` y ejecuta:
+
+```powershell
+python declaracionCeroDgii.py
+```
+
+La ventana permite buscar por nombre o RNC, seleccionar contribuyentes y
+confirmar antes de iniciar. La casilla superior afecta solo a los resultados
+visibles; las selecciones ocultas se conservan. «Deseleccionar todo» limpia
+toda la selección. Los clientes sin clave se identifican y se omiten.
+
+El proceso existente también revisa mensajes y puede solicitar el token en el
+navegador. Para cerrar la aplicación durante un proceso, pulsa «Detener» y
+espera a que termine.
+
+## Registrar y eliminar
+
+«Registrar» solicita nombre, RNC o cédula y clave DGII. La clave se guarda en el
+administrador de credenciales del sistema, no en los archivos JSON. Para
+eliminar contribuyentes, selecciónalos y confirma; borrar sus claves es una
+opción independiente, desmarcada por defecto.
+
+Los RNC siguen almacenados como lista de texto en `config_rnc.json`, o en
+`config_rncs.json` si el primero no existe. Los nombres se guardan por RNC en
+`config_nombres.json`. Estos archivos contienen información de clientes:
+protégelos y haz copias de seguridad apropiadas. Las claves del administrador
+de credenciales requieren su propia estrategia de respaldo.
+
+Aunque `.gitignore` excluye estos archivos, `config_rnc.json` ya está bajo
+seguimiento de Git en este repositorio; ignorarlo no lo retira del seguimiento
+ni de su historial.
+
+## Pruebas
+
+```powershell
+python -m unittest -v test_contribuyentes
+```
+
+Las pruebas usan archivos y credenciales simulados; no envían declaraciones.

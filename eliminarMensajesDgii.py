@@ -1,5 +1,7 @@
 import json
+import os
 import sys
+import tempfile
 import time
 import threading
 from pathlib import Path
@@ -18,13 +20,16 @@ from selenium.common.exceptions import (
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QPushButton, QTextEdit, QLabel, QSpinBox
+    QPushButton, QTextEdit, QLabel, QSpinBox, QCheckBox, QDialog,
+    QDialogButtonBox, QFormLayout, QHeaderView, QLineEdit, QMessageBox,
+    QTableWidget, QTableWidgetItem, QAbstractItemView
 )
-from PySide6.QtCore import QThread, Signal, QTimer
+from PySide6.QtCore import QThread, Signal, QTimer, Qt
 
 SERVICIO_KEYRING = "dgii_ofv"
 RUTA_CONFIG_RNCS = Path(__file__).parent / "config_rncs.json"
 RUTA_CONFIG_RNC_LEGACY = Path(__file__).parent / "config_rnc.json"
+RUTA_NOMBRES = Path(__file__).parent / "config_nombres.json"
 
 URL_LOGIN = "https://www.dgii.gov.do/OFV/login.aspx"
 XPATH_USUARIO = '//*[@id="ctl00_ContentPlaceHolder1_txtUsuario"]'
@@ -53,6 +58,87 @@ def xpaths_enlace_mensaje(indice):
         f'({XPATH_TABLA}//tr[td]/td[2]//a)[{indice}]',
         f'({XPATH_TABLA}//tr[td]//a)[{indice}]',
     )
+
+
+def ruta_config_rncs():
+    return RUTA_CONFIG_RNC_LEGACY if RUTA_CONFIG_RNC_LEGACY.exists() else RUTA_CONFIG_RNCS
+
+
+def cargar_contribuyentes():
+    archivo = ruta_config_rncs()
+    rncs = []
+    if archivo.exists():
+        with archivo.open(encoding="utf-8") as f:
+            rncs = json.load(f)
+        if not isinstance(rncs, list) or not all(isinstance(rnc, str) for rnc in rncs):
+            raise ValueError("la configuración debe ser una lista JSON de RNC como texto")
+    nombres = {}
+    if RUTA_NOMBRES.exists():
+        with RUTA_NOMBRES.open(encoding="utf-8") as f:
+            nombres = json.load(f)
+        if not isinstance(nombres, dict) or not all(
+            isinstance(rnc, str) and isinstance(nombre, str)
+            for rnc, nombre in nombres.items()
+        ):
+            raise ValueError("la configuración de nombres debe asociar RNC y nombres como texto")
+    return list(dict.fromkeys(rnc.strip() for rnc in rncs if rnc.strip())), nombres
+
+
+def escribir_json(archivo, datos):
+    temporal = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=archivo.parent, delete=False
+        ) as f:
+            temporal = Path(f.name)
+            json.dump(datos, f, ensure_ascii=False, indent=4)
+            f.write("\n")
+        os.replace(temporal, archivo)
+    finally:
+        if temporal is not None and temporal.exists():
+            temporal.unlink()
+
+
+def guardar_contribuyentes(rncs, nombres):
+    nombres_anteriores = RUTA_NOMBRES.read_bytes() if RUTA_NOMBRES.exists() else None
+    escribir_json(RUTA_NOMBRES, nombres)
+    try:
+        escribir_json(ruta_config_rncs(), rncs)
+    except OSError as error:
+        try:
+            if nombres_anteriores is None:
+                RUTA_NOMBRES.unlink()
+            else:
+                # El contenido anterior ya fue validado al cargarlo.
+                escribir_json(RUTA_NOMBRES, json.loads(nombres_anteriores))
+        except (OSError, ValueError) as restauracion:
+            raise OSError(
+                f"No se guardó la lista de RNC ({error}) y no se pudieron "
+                f"restaurar los nombres ({restauracion})."
+            ) from error
+        raise
+
+
+class RegistroContribuyente(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Registrar contribuyente")
+        layout = QVBoxLayout(self)
+        formulario = QFormLayout()
+        self.nombre = QLineEdit()
+        self.rnc = QLineEdit()
+        self.clave = QLineEdit()
+        self.clave.setEchoMode(QLineEdit.EchoMode.Password)
+        formulario.addRow("Nombre:", self.nombre)
+        formulario.addRow("RNC o cédula:", self.rnc)
+        formulario.addRow("Clave DGII:", self.clave)
+        layout.addLayout(formulario)
+        botones = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        layout.addWidget(botones)
 
 
 class AutomationWorker(QThread):
@@ -416,18 +502,80 @@ class MainWindow(QMainWindow):
         self.presentar_declaraciones = presentar_declaraciones
         titulo = "Mensajes y Declaraciones en Cero" if presentar_declaraciones else "Automatización de Mensajes"
         self.setWindowTitle(f"DGII - {titulo}")
-        self.setMinimumSize(650, 550)
+        self.setMinimumSize(800, 700)
         self.worker = None
+        self.resultado_proceso = ""
+        self.rncs = []
+        self.nombres = {}
+        self.seleccionados = set()
+        self.datos_validos = False
         self.revision_pendiente = False
         self.segundos_restantes = 0
         self.timer_revision = QTimer(self)
         self.timer_revision.timeout.connect(self._actualizar_cuenta_regresiva)
         self._construir_ui()
+        self._cargar_contribuyentes()
 
     def _construir_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
+
+        self.setStyleSheet("""
+            QWidget { background: #111827; color: #e5e7eb; font-size: 13px; }
+            QLineEdit, QSpinBox, QTextEdit, QTableWidget {
+                background: #1f2937; border: 1px solid #374151;
+                border-radius: 5px; padding: 5px;
+            }
+            QHeaderView::section { background: #374151; color: #f9fafb; padding: 6px; border: 0; }
+            QPushButton { background: #374151; border: 0; border-radius: 5px; padding: 8px 12px; }
+            QPushButton:hover { background: #4b5563; }
+            QPushButton:disabled { color: #6b7280; background: #1f2937; }
+            QPushButton#iniciar { background: #2563eb; color: white; }
+            QPushButton#iniciar:disabled { background: #1f2937; color: #6b7280; }
+            QTableWidget { gridline-color: #374151; alternate-background-color: #263345; }
+        """)
+
+        titulo = QHBoxLayout()
+        titulo.addWidget(QLabel("<b>Contribuyentes</b>"))
+        titulo.addStretch()
+        self.btn_registrar = QPushButton("+ Registrar")
+        self.btn_registrar.clicked.connect(self._registrar_contribuyente)
+        titulo.addWidget(self.btn_registrar)
+        layout.addLayout(titulo)
+
+        self.busqueda = QLineEdit()
+        self.busqueda.setPlaceholderText("Buscar por nombre o RNC")
+        self.busqueda.textChanged.connect(self._filtrar_contribuyentes)
+        layout.addWidget(self.busqueda)
+
+        seleccion = QHBoxLayout()
+        self.seleccionar_visibles = QCheckBox("Seleccionar resultados visibles")
+        self.seleccionar_visibles.setTristate(True)
+        self.seleccionar_visibles.clicked.connect(self._alternar_visibles)
+        seleccion.addWidget(self.seleccionar_visibles)
+        self.etiqueta_seleccion = QLabel()
+        seleccion.addWidget(self.etiqueta_seleccion)
+        seleccion.addStretch()
+        self.btn_deseleccionar = QPushButton("Deseleccionar todo")
+        self.btn_deseleccionar.clicked.connect(self._deseleccionar_todo)
+        seleccion.addWidget(self.btn_deseleccionar)
+        self.btn_eliminar_clientes = QPushButton("Eliminar seleccionados")
+        self.btn_eliminar_clientes.clicked.connect(self._eliminar_contribuyentes)
+        seleccion.addWidget(self.btn_eliminar_clientes)
+        layout.addLayout(seleccion)
+
+        self.tabla = QTableWidget(0, 3)
+        self.tabla.setHorizontalHeaderLabels(["Seleccionar", "Nombre", "RNC / cédula"])
+        self.tabla.verticalHeader().setVisible(False)
+        self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tabla.setAlternatingRowColors(True)
+        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla.itemChanged.connect(self._cambiar_seleccion)
+        layout.addWidget(self.tabla, 3)
 
         opciones = QHBoxLayout()
         opciones.addWidget(QLabel("Pausa para leer cada mensaje (segundos):"))
@@ -440,6 +588,7 @@ class MainWindow(QMainWindow):
 
         botones = QHBoxLayout()
         self.btn_iniciar = QPushButton("▶  Iniciar Proceso")
+        self.btn_iniciar.setObjectName("iniciar")
         self.btn_iniciar.clicked.connect(self._iniciar_proceso)
 
         self.btn_detener = QPushButton("■  Detener")
@@ -463,27 +612,212 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Registro de actividad:"))
         self.log_area = QTextEdit()
         self.log_area.setReadOnly(True)
-        layout.addWidget(self.log_area)
+        layout.addWidget(self.log_area, 2)
+
+    def _cargar_contribuyentes(self):
+        try:
+            self.rncs, self.nombres = cargar_contribuyentes()
+        except (OSError, ValueError) as error:
+            self.datos_validos = False
+            self._agregar_log(f"[ERROR] No se pudieron cargar los contribuyentes: {error}")
+            self._actualizar_controles()
+            return
+        self.datos_validos = True
+        self.seleccionados.intersection_update(self.rncs)
+        self.tabla.setSortingEnabled(False)
+        self.tabla.blockSignals(True)
+        self.tabla.setRowCount(len(self.rncs))
+        for fila, rnc in enumerate(self.rncs):
+            casilla = QTableWidgetItem()
+            casilla.setData(Qt.ItemDataRole.UserRole, rnc)
+            casilla.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+            casilla.setCheckState(
+                Qt.CheckState.Checked if rnc in self.seleccionados else Qt.CheckState.Unchecked
+            )
+            self.tabla.setItem(fila, 0, casilla)
+            self.tabla.setItem(fila, 1, QTableWidgetItem(self.nombres.get(rnc, "")))
+            self.tabla.setItem(fila, 2, QTableWidgetItem(rnc))
+        self.tabla.blockSignals(False)
+        self.tabla.setSortingEnabled(True)
+        self._filtrar_contribuyentes()
+
+    def _celda(self, fila, columna):
+        item = self.tabla.item(fila, columna)
+        if item is None:
+            raise RuntimeError(f"Falta la celda de la tabla en fila {fila}, columna {columna}.")
+        return item
+
+    def _filtrar_contribuyentes(self, _texto=None):
+        texto = self.busqueda.text().strip().casefold()
+        for fila in range(self.tabla.rowCount()):
+            nombre = self._celda(fila, 1).text().casefold()
+            rnc = self._celda(fila, 2).text().casefold()
+            self.tabla.setRowHidden(fila, texto not in nombre and texto not in rnc)
+        self._actualizar_controles()
+
+    def _visibles(self):
+        return {
+            self._celda(fila, 0).data(Qt.ItemDataRole.UserRole)
+            for fila in range(self.tabla.rowCount()) if not self.tabla.isRowHidden(fila)
+        }
+
+    def _actualizar_controles(self):
+        visibles = self._visibles()
+        marcados = len(visibles & self.seleccionados)
+        estado = Qt.CheckState.Unchecked
+        if marcados:
+            estado = Qt.CheckState.Checked if marcados == len(visibles) else Qt.CheckState.PartiallyChecked
+        self.seleccionar_visibles.blockSignals(True)
+        self.seleccionar_visibles.setCheckState(estado)
+        self.seleccionar_visibles.blockSignals(False)
+        activos = self.datos_validos and not (self.worker and self.worker.isRunning())
+        self.seleccionar_visibles.setEnabled(bool(visibles) and activos)
+        self.tabla.setEnabled(activos)
+        self.busqueda.setEnabled(activos)
+        self.btn_registrar.setEnabled(activos)
+        self.btn_deseleccionar.setEnabled(bool(self.seleccionados) and activos)
+        self.btn_eliminar_clientes.setEnabled(bool(self.seleccionados) and activos)
+        self.btn_iniciar.setEnabled(bool(self.seleccionados) and activos)
+        self.etiqueta_seleccion.setText(
+            f"{len(self.seleccionados)} seleccionados ({len(self.seleccionados - visibles)} ocultos)"
+        )
+
+    def _cambiar_seleccion(self, item):
+        if item.column() != 0:
+            return
+        rnc = item.data(Qt.ItemDataRole.UserRole)
+        if item.checkState() == Qt.CheckState.Checked:
+            self.seleccionados.add(rnc)
+        else:
+            self.seleccionados.discard(rnc)
+        self._actualizar_controles()
+
+    def _alternar_visibles(self):
+        visibles = self._visibles()
+        if visibles <= self.seleccionados:
+            self.seleccionados.difference_update(visibles)
+        else:
+            self.seleccionados.update(visibles)
+        self._reflejar_seleccion()
+
+    def _deseleccionar_todo(self):
+        self.seleccionados.clear()
+        self._reflejar_seleccion()
+
+    def _reflejar_seleccion(self):
+        senales_bloqueadas = self.tabla.blockSignals(True)
+        try:
+            for fila in range(self.tabla.rowCount()):
+                item = self._celda(fila, 0)
+                item.setCheckState(
+                    Qt.CheckState.Checked if item.data(Qt.ItemDataRole.UserRole) in self.seleccionados
+                    else Qt.CheckState.Unchecked
+                )
+        finally:
+            self.tabla.blockSignals(senales_bloqueadas)
+        self._actualizar_controles()
+
+    def _resumen_seleccion(self, rncs):
+        lineas = [f"{self.nombres.get(rnc, '') or 'Sin nombre'} — {rnc}" for rnc in rncs[:10]]
+        if len(rncs) > 10:
+            lineas.append(f"... y {len(rncs) - 10} más.")
+        return "\n".join(lineas)
+
+    def _registrar_contribuyente(self):
+        dialogo = RegistroContribuyente(self)
+        while dialogo.exec() == QDialog.DialogCode.Accepted:
+            nombre = dialogo.nombre.text().strip()
+            rnc = dialogo.rnc.text().strip()
+            clave = dialogo.clave.text()
+            if not nombre or not rnc.isascii() or not rnc.isdigit() or len(rnc) not in (9, 11) or not clave.strip():
+                QMessageBox.warning(self, "Datos inválidos", "Indica nombre, RNC de 9 o cédula de 11 dígitos y clave.")
+                continue
+            if rnc in self.rncs:
+                QMessageBox.warning(self, "RNC duplicado", "Este contribuyente ya está registrado.")
+                continue
+            try:
+                clave_anterior = keyring.get_password(SERVICIO_KEYRING, rnc)
+            except Exception as error:
+                QMessageBox.critical(self, "Error de credenciales", f"No se pudo consultar la clave: {error}")
+                return
+            if clave_anterior is not None and QMessageBox.question(
+                self, "Clave existente",
+                "Ya existe una clave guardada para este RNC. ¿Deseas reemplazarla?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            try:
+                keyring.set_password(SERVICIO_KEYRING, rnc, clave)
+            except Exception as error:
+                QMessageBox.critical(self, "Error de credenciales", f"No se pudo guardar la clave: {error}")
+                return
+            try:
+                guardar_contribuyentes(self.rncs + [rnc], {**self.nombres, rnc: nombre})
+            except OSError as error:
+                try:
+                    if clave_anterior is None:
+                        keyring.delete_password(SERVICIO_KEYRING, rnc)
+                    else:
+                        keyring.set_password(SERVICIO_KEYRING, rnc, clave_anterior)
+                except Exception as restauracion:
+                    QMessageBox.critical(self, "Error al registrar", f"{error}\nNo se pudo restaurar la clave: {restauracion}")
+                    self._cargar_contribuyentes()
+                    return
+                QMessageBox.critical(self, "Error al registrar", str(error))
+                self._cargar_contribuyentes()
+                return
+            self._cargar_contribuyentes()
+            self._agregar_log(f"Contribuyente registrado: {nombre} ({rnc}).")
+            return
+
+    def _eliminar_contribuyentes(self):
+        rncs = [rnc for rnc in self.rncs if rnc in self.seleccionados]
+        if not rncs:
+            return
+        dialogo = QMessageBox(self)
+        dialogo.setIcon(QMessageBox.Icon.Warning)
+        dialogo.setWindowTitle("Eliminar contribuyentes")
+        dialogo.setText(f"¿Eliminar {len(rncs)} contribuyentes seleccionados, incluidos los ocultos?")
+        dialogo.setInformativeText(self._resumen_seleccion(rncs))
+        borrar_claves = QCheckBox("Eliminar también las claves guardadas")
+        dialogo.setCheckBox(borrar_claves)
+        dialogo.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
+        dialogo.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if dialogo.exec() != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            guardar_contribuyentes(
+                [rnc for rnc in self.rncs if rnc not in self.seleccionados],
+                {rnc: nombre for rnc, nombre in self.nombres.items() if rnc not in self.seleccionados},
+            )
+        except OSError as error:
+            QMessageBox.critical(self, "Error al eliminar", f"No se pudo actualizar la lista: {error}")
+            self._cargar_contribuyentes()
+            return
+        errores = []
+        if borrar_claves.isChecked():
+            for rnc in rncs:
+                try:
+                    if keyring.get_password(SERVICIO_KEYRING, rnc) is not None:
+                        keyring.delete_password(SERVICIO_KEYRING, rnc)
+                except Exception as error:
+                    errores.append(f"{rnc}: {error}")
+        self._cargar_contribuyentes()
+        self._agregar_log(f"Se eliminaron {len(rncs)} contribuyentes de la lista.")
+        if errores:
+            QMessageBox.warning(self, "Claves no eliminadas", "Se eliminaron los contribuyentes, pero falló el borrado de estas claves:\n" + "\n".join(errores))
 
     # ------------------------------------------------------------------
     def _iniciar_proceso(self):
-        archivo = RUTA_CONFIG_RNC_LEGACY if RUTA_CONFIG_RNC_LEGACY.exists() else RUTA_CONFIG_RNCS
-        if not archivo.exists():
-            self._agregar_log("[ERROR] No se encontró config_rnc.json ni config_rncs.json.")
-            return
-
-        try:
-            with archivo.open(encoding="utf-8") as f:
-                rncs = json.load(f)
-            if not isinstance(rncs, list) or not all(isinstance(rnc, str) for rnc in rncs):
-                raise ValueError("la configuración debe ser una lista JSON de RNC como texto")
-        except (OSError, json.JSONDecodeError, ValueError) as e:
-            self._agregar_log(f"[ERROR] Configuración de RNC inválida: {e}")
+        rncs = [rnc for rnc in self.rncs if rnc in self.seleccionados]
+        if not rncs:
+            self._agregar_log("[ERROR] Selecciona al menos un contribuyente.")
             return
 
         cuentas = []
-        sin_clave = 0
-        for rnc in dict.fromkeys(rnc.strip() for rnc in rncs if rnc.strip()):
+        sin_clave = []
+        for rnc in rncs:
             try:
                 clave = keyring.get_password(SERVICIO_KEYRING, rnc)
             except Exception as e:
@@ -492,13 +826,22 @@ class MainWindow(QMainWindow):
             if clave:
                 cuentas.append((rnc, clave))
             else:
-                sin_clave += 1
+                sin_clave.append(rnc)
         if not cuentas:
-            self._agregar_log("[ERROR] No hay credenciales guardadas para los RNC configurados.")
+            self._agregar_log("[ERROR] Ningún contribuyente seleccionado tiene clave guardada.")
             return
 
+        aviso = f"Se procesarán {len(cuentas)} contribuyentes:\n{self._resumen_seleccion([rnc for rnc, _ in cuentas])}"
+        if sin_clave:
+            aviso += f"\n\nSe omitirán {len(sin_clave)} sin clave:\n{self._resumen_seleccion(sin_clave)}"
+        if QMessageBox.question(
+            self, "Confirmar proceso", aviso,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
         self.log_area.clear()
-        self._agregar_log(f"Iniciando {len(cuentas)} cuentas; {sin_clave} sin clave guardada se omitirán.")
+        self._agregar_log(f"Iniciando {len(cuentas)} cuentas; {len(sin_clave)} sin clave guardada se omitirán.")
         self.btn_iniciar.setEnabled(False)
         self.btn_detener.setEnabled(True)
         self.input_segundos.setEnabled(False)
@@ -509,8 +852,10 @@ class MainWindow(QMainWindow):
         )
         self.worker.log_signal.connect(self._agregar_log)
         self.worker.review_signal.connect(self._mostrar_revision)
-        self.worker.finished_signal.connect(self._proceso_finalizado)
+        self.worker.finished_signal.connect(self._guardar_resultado_proceso)
+        self.worker.finished.connect(self._proceso_finalizado)
         self.worker.start()
+        self._actualizar_controles()
 
     def _detener_proceso(self):
         if self.worker and self.worker.isRunning():
@@ -549,21 +894,34 @@ class MainWindow(QMainWindow):
             self.btn_conservar.setEnabled(False)
             self.worker.decidir(decision)
 
-    def _proceso_finalizado(self, mensaje):
+    def _guardar_resultado_proceso(self, mensaje):
+        self.resultado_proceso = mensaje
+
+    def _proceso_finalizado(self):
         self.timer_revision.stop()
         self.revision_pendiente = False
-        self._agregar_log(f"\n{mensaje}")
-        self.btn_iniciar.setEnabled(True)
+        self._agregar_log(f"\n{self.resultado_proceso}")
         self.btn_detener.setEnabled(False)
         self.btn_eliminar.setEnabled(False)
         self.btn_conservar.setEnabled(False)
         self.input_segundos.setEnabled(True)
         self.worker = None
+        self._actualizar_controles()
 
     def _agregar_log(self, texto):
         self.log_area.append(texto)
         bar = self.log_area.verticalScrollBar()
         bar.setValue(bar.maximum())
+
+    def closeEvent(self, event):
+        if self.worker and self.worker.isRunning():
+            QMessageBox.warning(
+                self, "Proceso en curso",
+                "Detén el proceso y espera a que termine antes de cerrar la ventana.",
+            )
+            event.ignore()
+            return
+        super().closeEvent(event)
 
 
 # ======================================================================

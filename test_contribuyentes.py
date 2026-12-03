@@ -1,0 +1,191 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+
+import eliminarMensajesDgii as app
+
+
+class ContribuyentesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.qt = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        directorio = Path(self.temp.name)
+        self.lista = directorio / "config_rnc.json"
+        self.nombres = directorio / "config_nombres.json"
+        self.lista.write_text(json.dumps(["000000001", "000000002", "000000001"]), encoding="utf-8")
+        self.nombres.write_text(json.dumps({"000000001": "Alfa", "000000002": "Beta"}), encoding="utf-8")
+        self.patches = [
+            patch.object(app, "RUTA_CONFIG_RNC_LEGACY", self.lista),
+            patch.object(app, "RUTA_CONFIG_RNCS", directorio / "config_rncs.json"),
+            patch.object(app, "RUTA_NOMBRES", self.nombres),
+        ]
+        for reemplazo in self.patches:
+            reemplazo.start()
+        self.ventana = app.MainWindow(presentar_declaraciones=lambda *args, **kwargs: True)
+
+    def tearDown(self):
+        self.ventana.close()
+        for reemplazo in reversed(self.patches):
+            reemplazo.stop()
+        self.temp.cleanup()
+
+    def test_busqueda_y_seleccion_visible_conservan_ocultos(self):
+        self.assertEqual(len(self.ventana.rncs), 2)
+        self.ventana.seleccionar_visibles.click()
+        self.assertEqual(self.ventana.seleccionados, {"000000001", "000000002"})
+        self.ventana.busqueda.setText("alfa")
+        self.ventana.seleccionar_visibles.click()
+        self.assertEqual(self.ventana.seleccionados, {"000000002"})
+        self.assertIn("1 ocultos", self.ventana.etiqueta_seleccion.text())
+        self.ventana.seleccionar_visibles.click()
+        self.assertEqual(self.ventana.seleccionados, {"000000001", "000000002"})
+        self.ventana.btn_deseleccionar.click()
+        self.assertFalse(self.ventana.seleccionados)
+
+    def test_celda_ausente_se_informa_y_restablece_las_senales(self):
+        self.ventana.tabla.takeItem(0, 0)
+        with self.assertRaisesRegex(RuntimeError, "Falta la celda"):
+            self.ventana._reflejar_seleccion()
+        self.assertFalse(self.ventana.tabla.signalsBlocked())
+
+    def test_setenta_contribuyentes_tienen_desplazamiento_y_busqueda(self):
+        rncs = [str(numero).zfill(9) for numero in range(70)]
+        nombres = {rnc: f"Cliente {numero}" for numero, rnc in enumerate(rncs)}
+        with patch.object(app, "cargar_contribuyentes", return_value=(rncs, nombres)):
+            self.ventana._cargar_contribuyentes()
+        self.ventana.resize(1000, 800)
+        self.ventana.show()
+        self.qt.processEvents()
+        self.assertEqual(self.ventana.tabla.rowCount(), 70)
+        self.assertGreater(self.ventana.tabla.verticalScrollBar().maximum(), 0)
+        self.ventana.busqueda.setText("Cliente 69")
+        self.ventana.seleccionar_visibles.click()
+        self.assertEqual(self.ventana.seleccionados, {rncs[69]})
+
+    def test_iniciar_solo_seleccionados_con_clave(self):
+        self.ventana.seleccionar_visibles.click()
+        worker = MagicMock()
+        worker.isRunning.return_value = True
+        with patch.object(app.keyring, "get_password", side_effect=lambda servicio, rnc: "clave" if rnc.endswith("1") else None), \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as confirmar, \
+             patch.object(app, "AutomationWorker", return_value=worker) as crear:
+            self.ventana._iniciar_proceso()
+        self.assertEqual(crear.call_args.args[0], [("000000001", "clave")])
+        self.assertIn("Se omitirán 1 sin clave", confirmar.call_args.args[2])
+        worker.start.assert_called_once()
+        self.assertFalse(self.ventana.btn_registrar.isEnabled())
+        self.ventana.worker = None
+
+    def test_cancelar_inicio_no_arranca_navegador(self):
+        self.ventana.seleccionar_visibles.click()
+        with patch.object(app.keyring, "get_password", return_value="clave"), \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No), \
+             patch.object(app, "AutomationWorker") as crear:
+            self.ventana._iniciar_proceso()
+        crear.assert_not_called()
+
+    def test_registrar_persiste_nombre_rnc_y_clave(self):
+        def registrar(dialogo):
+            dialogo.nombre.setText("Gamma")
+            dialogo.rnc.setText("000000003")
+            dialogo.clave.setText("clave")
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(app.RegistroContribuyente, "exec", registrar), \
+             patch.object(app.keyring, "get_password", return_value=None), \
+             patch.object(app.keyring, "set_password") as guardar:
+            self.ventana._registrar_contribuyente()
+        self.assertEqual(app.cargar_contribuyentes()[0], ["000000001", "000000002", "000000003"])
+        self.assertEqual(app.cargar_contribuyentes()[1]["000000003"], "Gamma")
+        guardar.assert_called_once_with(app.SERVICIO_KEYRING, "000000003", "clave")
+        self.assertNotIn("clave", self.nombres.read_text(encoding="utf-8"))
+
+    def test_error_al_registrar_restaura_clave_preexistente(self):
+        def registrar(dialogo):
+            dialogo.nombre.setText("Gamma")
+            dialogo.rnc.setText("000000003")
+            dialogo.clave.setText("nueva")
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(app.RegistroContribuyente, "exec", registrar), \
+             patch.object(app.keyring, "get_password", return_value="anterior"), \
+             patch.object(app.keyring, "set_password") as guardar, \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(app, "guardar_contribuyentes", side_effect=OSError("sin acceso")), \
+             patch.object(QMessageBox, "critical"):
+            self.ventana._registrar_contribuyente()
+        self.assertEqual(guardar.call_count, 2)
+        guardar.assert_called_with(app.SERVICIO_KEYRING, "000000003", "anterior")
+        self.assertNotIn("000000003", self.ventana.rncs)
+
+    def test_registrar_no_reemplaza_clave_existente_sin_confirmacion(self):
+        def registrar(dialogo):
+            dialogo.nombre.setText("Gamma")
+            dialogo.rnc.setText("000000003")
+            dialogo.clave.setText("nueva")
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(app.RegistroContribuyente, "exec", registrar), \
+             patch.object(app.keyring, "get_password", return_value="anterior"), \
+             patch.object(app.keyring, "set_password") as guardar, \
+             patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+            self.ventana._registrar_contribuyente()
+        guardar.assert_not_called()
+        self.assertNotIn("000000003", self.ventana.rncs)
+
+    def test_eliminar_seleccion_oculta_y_clave_solo_si_se_solicita(self):
+        self.ventana.seleccionar_visibles.click()
+        self.ventana.busqueda.setText("alfa")
+
+        def confirmar(dialogo):
+            dialogo.checkBox().setChecked(True)
+            return QMessageBox.StandardButton.Yes
+
+        with patch.object(QMessageBox, "exec", confirmar), \
+             patch.object(app.keyring, "get_password", return_value="clave"), \
+             patch.object(app.keyring, "delete_password") as eliminar:
+            self.ventana._eliminar_contribuyentes()
+        self.assertEqual(app.cargar_contribuyentes(), ([], {}))
+        self.assertEqual(eliminar.call_count, 2)
+
+    def test_eliminar_sin_marcar_no_borra_claves(self):
+        self.ventana.seleccionar_visibles.click()
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes), \
+             patch.object(app.keyring, "delete_password") as eliminar:
+            self.ventana._eliminar_contribuyentes()
+        self.assertEqual(app.cargar_contribuyentes(), ([], {}))
+        eliminar.assert_not_called()
+
+    def test_error_al_guardar_lista_restaura_nombres(self):
+        escribir_real = app.escribir_json
+
+        def fallar_lista(ruta, datos):
+            if ruta == self.lista:
+                raise OSError("sin acceso")
+            escribir_real(ruta, datos)
+
+        with patch.object(app, "escribir_json", side_effect=fallar_lista):
+            with self.assertRaises(OSError):
+                app.guardar_contribuyentes(["000000001"], {"000000001": "Nuevo"})
+        self.assertEqual(app.cargar_contribuyentes()[1]["000000001"], "Alfa")
+
+    def test_archivo_invalido_no_permite_sobrescribir(self):
+        self.lista.write_text("{}", encoding="utf-8")
+        self.ventana._cargar_contribuyentes()
+        self.assertFalse(self.ventana.btn_registrar.isEnabled())
+        self.assertFalse(self.ventana.btn_iniciar.isEnabled())
+        self.assertIn("[ERROR]", self.ventana.log_area.toPlainText())
+
+
+if __name__ == "__main__":
+    unittest.main()

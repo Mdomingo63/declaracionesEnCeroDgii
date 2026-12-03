@@ -2,6 +2,8 @@
 # información comercial confidencial (quiénes son los clientes), así que
 # no se sube al repositorio.
 config_rnc.json
+config_rncs.json
+config_nombres.json
 
 
 # Entornos virtuales de Python
