@@ -7,6 +7,8 @@ from unittest.mock import MagicMock, patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 import eliminarMensajesDgii as app
@@ -102,6 +104,50 @@ class ContribuyentesTest(unittest.TestCase):
         worker.start.assert_called_once()
         self.assertFalse(self.ventana.btn_registrar.isEnabled())
         self.ventana.worker = None
+
+    def test_casillas_individuales_y_todos_envian_solo_las_cuentas_marcadas(self):
+        rncs = ["000000001", "000000002", "000000003"]
+        nombres = dict(zip(rncs, ["Alfa", "Beta", "Gamma"]))
+        with patch.object(app, "cargar_contribuyentes", return_value=(rncs, nombres)):
+            self.ventana._cargar_contribuyentes()
+        self.ventana.tabla.sortItems(0, Qt.SortOrder.AscendingOrder)
+        self.ventana.show()
+        self.qt.processEvents()
+
+        def marcar(rnc):
+            for fila in range(self.ventana.tabla.rowCount()):
+                item = self.ventana._celda(fila, 0)
+                if item.data(Qt.ItemDataRole.UserRole) == rnc:
+                    self.assertEqual(item.text(), nombres[rnc])
+                    rect = self.ventana.tabla.visualItemRect(item)
+                    QTest.mouseClick(
+                        self.ventana.tabla.viewport(), Qt.MouseButton.LeftButton,
+                        pos=QPoint(rect.left() + 10, rect.center().y()),
+                    )
+                    return
+            self.fail(f"No se encontró la casilla de {rnc}")
+
+        def comprobar_inicio(esperados):
+            worker = MagicMock()
+            worker.isRunning.return_value = True
+            with patch.object(app.keyring, "get_password", return_value="clave") as consultar, \
+                 patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+                 patch.object(app, "AutomationWorker", return_value=worker) as crear:
+                self.ventana.btn_iniciar.click()
+            self.assertEqual(crear.call_args.args[0], [(rnc, "clave") for rnc in esperados])
+            self.assertEqual([llamada.args[1] for llamada in consultar.call_args_list], esperados)
+            worker.start.assert_called_once()
+            self.ventana.worker = None
+            self.ventana._actualizar_controles()
+
+        marcar(rncs[0])
+        comprobar_inicio(rncs[:1])
+        marcar(rncs[1])
+        comprobar_inicio(rncs[:2])
+        self.ventana.seleccionar_visibles.click()
+        comprobar_inicio(rncs)
+        marcar(rncs[1])
+        comprobar_inicio([rncs[0], rncs[2]])
 
     def test_cancelar_inicio_no_arranca_navegador(self):
         self.ventana.seleccionar_visibles.click()

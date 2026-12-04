@@ -566,15 +566,14 @@ class MainWindow(QMainWindow):
         seleccion.addWidget(self.btn_eliminar_clientes)
         layout.addLayout(seleccion)
 
-        self.tabla = QTableWidget(0, 3)
-        self.tabla.setHorizontalHeaderLabels(["Seleccionar", "Nombre", "RNC / cédula"])
+        self.tabla = QTableWidget(0, 2)
+        self.tabla.setHorizontalHeaderLabels(["Contribuyente", "RNC / cédula"])
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabla.setAlternatingRowColors(True)
-        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.tabla.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tabla.itemChanged.connect(self._cambiar_seleccion)
         layout.addWidget(self.tabla, 3)
 
@@ -629,15 +628,16 @@ class MainWindow(QMainWindow):
         self.tabla.blockSignals(True)
         self.tabla.setRowCount(len(self.rncs))
         for fila, rnc in enumerate(self.rncs):
-            casilla = QTableWidgetItem()
+            casilla = QTableWidgetItem(self.nombres.get(rnc, "") or "Sin nombre")
             casilla.setData(Qt.ItemDataRole.UserRole, rnc)
-            casilla.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+            casilla.setFlags(
+                Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable
+            )
             casilla.setCheckState(
                 Qt.CheckState.Checked if rnc in self.seleccionados else Qt.CheckState.Unchecked
             )
             self.tabla.setItem(fila, 0, casilla)
-            self.tabla.setItem(fila, 1, QTableWidgetItem(self.nombres.get(rnc, "")))
-            self.tabla.setItem(fila, 2, QTableWidgetItem(rnc))
+            self.tabla.setItem(fila, 1, QTableWidgetItem(rnc))
         self.tabla.blockSignals(False)
         self.tabla.setSortingEnabled(True)
         self._filtrar_contribuyentes()
@@ -651,8 +651,8 @@ class MainWindow(QMainWindow):
     def _filtrar_contribuyentes(self, _texto=None):
         texto = self.busqueda.text().strip().casefold()
         for fila in range(self.tabla.rowCount()):
-            nombre = self._celda(fila, 1).text().casefold()
-            rnc = self._celda(fila, 2).text().casefold()
+            nombre = self._celda(fila, 0).text().casefold()
+            rnc = self._celda(fila, 1).text().casefold()
             self.tabla.setRowHidden(fila, texto not in nombre and texto not in rnc)
         self._actualizar_controles()
 

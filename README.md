@@ -8,8 +8,9 @@ Instala las dependencias de `requirements.txt` y ejecuta:
 python declaracionCeroDgii.py
 ```
 
-La ventana permite buscar por nombre o RNC, seleccionar contribuyentes y
-confirmar antes de iniciar. La casilla superior afecta solo a los resultados
+Marca la casilla junto al nombre de cada contribuyente y pulsa «Iniciar
+Proceso»: se procesarán únicamente los seleccionados, después de confirmar.
+La ventana permite buscar por nombre o RNC. La casilla superior afecta solo a los resultados
 visibles; las selecciones ocultas se conservan. «Deseleccionar todo» limpia
 toda la selección. Los clientes sin clave se identifican y se omiten.
 
