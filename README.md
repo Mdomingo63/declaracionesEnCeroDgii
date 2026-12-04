@@ -26,13 +26,31 @@ opción independiente, desmarcada por defecto.
 
 Los RNC siguen almacenados como lista de texto en `config_rnc.json`, o en
 `config_rncs.json` si el primero no existe. Los nombres se guardan por RNC en
-`config_nombres.json`. Estos archivos contienen información de clientes:
+`config_nombres.json`. Conserva ambos: uno contiene los RNC y el otro sus
+nombres. Solo necesitas una de las dos variantes de la lista de RNC; si están
+las dos, se usa `config_rnc.json`. Estos archivos contienen información de clientes:
 protégelos y haz copias de seguridad apropiadas. Las claves del administrador
 de credenciales requieren su propia estrategia de respaldo.
 
 Aunque `.gitignore` excluye estos archivos, `config_rnc.json` ya está bajo
 seguimiento de Git en este repositorio; ignorarlo no lo retira del seguimiento
 ni de su historial.
+
+## Ejecutable para Windows
+
+Para generar una versión actualizada, instala PyInstaller en el entorno de
+Python y ejecuta:
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --onefile --windowed --name DeclaracionesDGII declaracionCeroDgii.py
+```
+
+El ejecutable se genera en `dist`. Copia junto a él la lista de RNC y
+`config_nombres.json`; no los incluyas dentro del ejecutable. La aplicación
+guarda los cambios en esa misma carpeta, que debe permitir escritura.
+Las claves permanecen en el administrador de credenciales del usuario de
+Windows y no se trasladan con los JSON.
 
 ## Pruebas
 

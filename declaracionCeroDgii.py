@@ -11,17 +11,21 @@ usando el mismo "servicio" (namespace) con el que fueron guardadas por
 setup_credenciales_dgii.py.
 
 Requisitos:
-    pip install selenium webdriver-manager keyring
+    pip install selenium webdriver-manager keyring PySide6
 
 Antes de correr este script por primera vez, ejecuta:
     python setup_credenciales_dgii.py
 para registrar las claves en el keyring de esta máquina.
+
+NOTA: Este archivo ahora abre directamente el formulario de selección de 
+contribuyentes al iniciar. Desde ahí puedes elegir a qué clientes les 
+quieres generar las declaraciones en cero.
 """
 
 import json
 import sys
 import keyring
-from pathlib import Path
+from rutas_configuracion import directorio_configuracion
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import Select, WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
@@ -39,8 +43,8 @@ SERVICIO = "dgii_ofv"
 # romper proyectos antiguos que usaban "config_rnc.json".
 # Las claves NO están en ningún archivo: se recuperan del keyring del sistema
 # operativo en tiempo de ejecución con keyring.get_password().
-ARCHIVO_RNCS = Path(__file__).parent / "config_rncs.json"
-ARCHIVO_RNC_LEGACY = Path(__file__).parent / "config_rnc.json"
+ARCHIVO_RNCS = directorio_configuracion() / "config_rncs.json"
+ARCHIVO_RNC_LEGACY = directorio_configuracion() / "config_rnc.json"
 
 
 def cargar_rncs():
@@ -254,6 +258,7 @@ def presentar_declaracion(driver, index_impuesto, escribir_periodo=True, log=pri
 
 
 def presentar_declaraciones_cero(driver, log=print):
+    """Presenta todas las declaraciones en cero requeridas."""
     declaraciones = (
         ("IR3", 1, True),
         ("606", 3, True),
@@ -275,8 +280,20 @@ def presentar_declaraciones_cero(driver, log=print):
 
 
 def main():
-    from eliminarMensajesDgii import main as ejecutar_flujo_por_usuario
-
+    """
+    Punto de entrada principal. Abre el formulario de selección de contribuyentes.
+    
+    El formulario permite elegir a qué clientes/contribuyentes les quieres 
+    generar declaraciones en cero.
+    """
+    try:
+        from eliminarMensajesDgii import main as ejecutar_flujo_por_usuario
+    except ImportError as e:
+        print(f"❌ Error al importar el módulo de GUI: {e}")
+        print("Asegúrate de que PySide6 está instalado: pip install PySide6")
+        sys.exit(1)
+    
+    # Ejecutar el flujo principal con el callback de declaraciones en cero
     return ejecutar_flujo_por_usuario(presentar_declaraciones=presentar_declaraciones_cero)
 
 

@@ -10,6 +10,23 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 import eliminarMensajesDgii as app
+import rutas_configuracion
+
+
+class RutasConfiguracionTest(unittest.TestCase):
+    def test_fuente_usa_directorio_del_modulo(self):
+        with patch.object(rutas_configuracion.sys, "frozen", False, create=True):
+            self.assertEqual(
+                rutas_configuracion.directorio_configuracion(),
+                Path(rutas_configuracion.__file__).resolve().parent,
+            )
+
+    def test_ejecutable_usa_su_directorio_y_no_el_temporal(self):
+        with tempfile.TemporaryDirectory() as directorio:
+            ejecutable = Path(directorio) / "declaraciones.exe"
+            with patch.object(rutas_configuracion.sys, "frozen", True, create=True), \
+                 patch.object(rutas_configuracion.sys, "executable", str(ejecutable)):
+                self.assertEqual(rutas_configuracion.directorio_configuracion(), ejecutable.parent)
 
 
 class ContribuyentesTest(unittest.TestCase):

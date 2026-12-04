@@ -25,11 +25,12 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QAbstractItemView
 )
 from PySide6.QtCore import QThread, Signal, QTimer, Qt
+from rutas_configuracion import directorio_configuracion
 
 SERVICIO_KEYRING = "dgii_ofv"
-RUTA_CONFIG_RNCS = Path(__file__).parent / "config_rncs.json"
-RUTA_CONFIG_RNC_LEGACY = Path(__file__).parent / "config_rnc.json"
-RUTA_NOMBRES = Path(__file__).parent / "config_nombres.json"
+RUTA_CONFIG_RNCS = directorio_configuracion() / "config_rncs.json"
+RUTA_CONFIG_RNC_LEGACY = directorio_configuracion() / "config_rnc.json"
+RUTA_NOMBRES = directorio_configuracion() / "config_nombres.json"
 
 URL_LOGIN = "https://www.dgii.gov.do/OFV/login.aspx"
 XPATH_USUARIO = '//*[@id="ctl00_ContentPlaceHolder1_txtUsuario"]'
