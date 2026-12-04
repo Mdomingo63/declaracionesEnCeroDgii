@@ -535,6 +535,8 @@ class MainWindow(QMainWindow):
             QPushButton#iniciar { background: #2563eb; color: white; }
             QPushButton#iniciar:disabled { background: #1f2937; color: #6b7280; }
             QTableWidget { gridline-color: #374151; alternate-background-color: #263345; }
+            QTableWidget::item:checked { background: #10b981; color: white; }
+            QCheckBox { spacing: 8px; }
         """)
 
         titulo = QHBoxLayout()
@@ -566,14 +568,15 @@ class MainWindow(QMainWindow):
         seleccion.addWidget(self.btn_eliminar_clientes)
         layout.addLayout(seleccion)
 
-        self.tabla = QTableWidget(0, 2)
-        self.tabla.setHorizontalHeaderLabels(["Contribuyente", "RNC / cédula"])
+        self.tabla = QTableWidget(0, 3)
+        self.tabla.setHorizontalHeaderLabels(["", "Contribuyente", "RNC / cédula"])
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabla.setAlternatingRowColors(True)
-        self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabla.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.tabla.itemChanged.connect(self._cambiar_seleccion)
         layout.addWidget(self.tabla, 3)
 
@@ -628,16 +631,32 @@ class MainWindow(QMainWindow):
         self.tabla.blockSignals(True)
         self.tabla.setRowCount(len(self.rncs))
         for fila, rnc in enumerate(self.rncs):
-            casilla = QTableWidgetItem(self.nombres.get(rnc, "") or "Sin nombre")
-            casilla.setData(Qt.ItemDataRole.UserRole, rnc)
-            casilla.setFlags(
+            # Columna 0: Checkbox (más visible)
+            casilla_check = QTableWidgetItem()
+            casilla_check.setData(Qt.ItemDataRole.UserRole, rnc)
+            casilla_check.setFlags(
                 Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable
             )
-            casilla.setCheckState(
+            casilla_check.setCheckState(
                 Qt.CheckState.Checked if rnc in self.seleccionados else Qt.CheckState.Unchecked
             )
-            self.tabla.setItem(fila, 0, casilla)
-            self.tabla.setItem(fila, 1, QTableWidgetItem(rnc))
+            casilla_check.setText("✓")
+            casilla_check.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.tabla.setItem(fila, 0, casilla_check)
+            
+            # Columna 1: Nombre del contribuyente
+            casilla_nombre = QTableWidgetItem(self.nombres.get(rnc, "") or "Sin nombre")
+            casilla_nombre.setFlags(casilla_nombre.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            self.tabla.setItem(fila, 1, casilla_nombre)
+            
+            # Columna 2: RNC
+            casilla_rnc = QTableWidgetItem(rnc)
+            casilla_rnc.setFlags(casilla_rnc.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            self.tabla.setItem(fila, 2, casilla_rnc)
+            
+            # Aumentar altura de la fila para mejor visualización
+            self.tabla.setRowHeight(fila, 32)
+            
         self.tabla.blockSignals(False)
         self.tabla.setSortingEnabled(True)
         self._filtrar_contribuyentes()
@@ -651,8 +670,8 @@ class MainWindow(QMainWindow):
     def _filtrar_contribuyentes(self, _texto=None):
         texto = self.busqueda.text().strip().casefold()
         for fila in range(self.tabla.rowCount()):
-            nombre = self._celda(fila, 0).text().casefold()
-            rnc = self._celda(fila, 1).text().casefold()
+            nombre = self._celda(fila, 1).text().casefold()
+            rnc = self._celda(fila, 2).text().casefold()
             self.tabla.setRowHidden(fila, texto not in nombre and texto not in rnc)
         self._actualizar_controles()
 
