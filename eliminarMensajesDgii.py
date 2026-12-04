@@ -531,14 +531,26 @@ class MainWindow(QMainWindow):
                 border-radius: 5px; padding: 5px;
             }
             QHeaderView::section { background: #374151; color: #f9fafb; padding: 6px; border: 0; }
-            QPushButton { background: #374151; border: 0; border-radius: 5px; padding: 8px 12px; }
-            QPushButton:hover { background: #4b5563; }
+            QPushButton { background: #475569; color: white; border: 0; border-radius: 5px; padding: 8px 12px; }
+            QPushButton:hover { background: #64748b; }
             QPushButton:disabled { color: #6b7280; background: #1f2937; }
             QPushButton#iniciar { background: #2563eb; color: white; }
             QPushButton#iniciar:disabled { background: #1f2937; color: #6b7280; }
             QTableWidget { gridline-color: #374151; alternate-background-color: #263345; }
             QTableWidget::item:checked { background: #10b981; color: white; }
             QCheckBox { spacing: 8px; }
+            QTableWidget::indicator, QCheckBox::indicator {
+                width: 16px; height: 16px; border: 1px solid #94a3b8;
+                border-radius: 3px; background: white;
+            }
+            QTableWidget::indicator:checked, QCheckBox::indicator:checked {
+                background: #10b981; border: 3px solid white;
+                width: 12px; height: 12px;
+            }
+            QCheckBox::indicator:indeterminate {
+                background: #64748b; border: 3px solid white;
+                width: 12px; height: 12px;
+            }
         """)
 
         titulo = QHBoxLayout()
@@ -577,8 +589,8 @@ class MainWindow(QMainWindow):
         self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabla.setAlternatingRowColors(True)
         self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.tabla.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabla.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.tabla.itemChanged.connect(self._cambiar_seleccion)
         layout.addWidget(self.tabla, 3)
 
@@ -653,6 +665,7 @@ class MainWindow(QMainWindow):
             # Columna 2: RNC
             casilla_rnc = QTableWidgetItem(rnc)
             casilla_rnc.setFlags(casilla_rnc.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            casilla_rnc.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.tabla.setItem(fila, 2, casilla_rnc)
             
             # Aumentar altura de la fila para mejor visualización

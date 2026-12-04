@@ -92,6 +92,27 @@ class ContribuyentesTest(unittest.TestCase):
             self.ventana._reflejar_seleccion()
         self.assertFalse(self.ventana.tabla.signalsBlocked())
 
+    def test_columna_rnc_ajustada_y_centrada(self):
+        rncs = ["000000001", "00000000002"]
+        with patch.object(app, "cargar_contribuyentes", return_value=(rncs, {})):
+            self.ventana._cargar_contribuyentes()
+        self.ventana.resize(1000, 800)
+        self.ventana.show()
+        self.qt.processEvents()
+        tabla = self.ventana.tabla
+        ancho_rnc = tabla.columnWidth(2)
+        self.assertGreaterEqual(
+            ancho_rnc, tabla.fontMetrics().horizontalAdvance(rncs[1])
+        )
+        self.assertLess(ancho_rnc, tabla.columnWidth(1))
+        for fila in range(tabla.rowCount()):
+            self.assertEqual(
+                tabla.item(fila, 2).textAlignment(), Qt.AlignmentFlag.AlignCenter
+            )
+        self.ventana.resize(1200, 800)
+        self.qt.processEvents()
+        self.assertEqual(tabla.columnWidth(2), ancho_rnc)
+
     def test_setenta_contribuyentes_tienen_desplazamiento_y_busqueda(self):
         rncs = [str(numero).zfill(9) for numero in range(70)]
         nombres = {rnc: f"Cliente {numero}" for numero, rnc in enumerate(rncs)}
