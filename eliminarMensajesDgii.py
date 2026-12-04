@@ -67,7 +67,7 @@ def ruta_config_rncs():
 
 def cargar_contribuyentes():
     archivo = ruta_config_rncs()
-    rncs = []
+    rncs = None
     if archivo.exists():
         with archivo.open(encoding="utf-8") as f:
             rncs = json.load(f)
@@ -82,6 +82,8 @@ def cargar_contribuyentes():
             for rnc, nombre in nombres.items()
         ):
             raise ValueError("la configuración de nombres debe asociar RNC y nombres como texto")
+    if rncs is None:
+        rncs = list(nombres)
     return list(dict.fromkeys(rnc.strip() for rnc in rncs if rnc.strip())), nombres
 
 
@@ -569,7 +571,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(seleccion)
 
         self.tabla = QTableWidget(0, 3)
-        self.tabla.setHorizontalHeaderLabels(["", "Contribuyente", "RNC / cédula"])
+        self.tabla.setHorizontalHeaderLabels(["Seleccionar", "Nombre", "RNC"])
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.tabla.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -640,7 +642,6 @@ class MainWindow(QMainWindow):
             casilla_check.setCheckState(
                 Qt.CheckState.Checked if rnc in self.seleccionados else Qt.CheckState.Unchecked
             )
-            casilla_check.setText("✓")
             casilla_check.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.tabla.setItem(fila, 0, casilla_check)
             

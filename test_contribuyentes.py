@@ -71,6 +71,21 @@ class ContribuyentesTest(unittest.TestCase):
         self.ventana.btn_deseleccionar.click()
         self.assertFalse(self.ventana.seleccionados)
 
+    def test_sin_lista_rnc_carga_los_contribuyentes_desde_config_nombres(self):
+        self.lista.unlink()
+        self.ventana._cargar_contribuyentes()
+        self.assertEqual(self.ventana.rncs, ["000000001", "000000002"])
+        self.assertEqual(self.ventana.tabla.item(0, 1).text(), "Alfa")
+        self.assertEqual(self.ventana.tabla.item(0, 2).text(), "000000001")
+        self.assertEqual(
+            self.ventana.tabla.horizontalHeaderItem(0).text(),
+            "Seleccionar",
+        )
+        self.assertEqual(
+            self.ventana.tabla.item(0, 0).checkState(),
+            Qt.CheckState.Unchecked,
+        )
+
     def test_celda_ausente_se_informa_y_restablece_las_senales(self):
         self.ventana.tabla.takeItem(0, 0)
         with self.assertRaisesRegex(RuntimeError, "Falta la celda"):
@@ -118,7 +133,8 @@ class ContribuyentesTest(unittest.TestCase):
             for fila in range(self.ventana.tabla.rowCount()):
                 item = self.ventana._celda(fila, 0)
                 if item.data(Qt.ItemDataRole.UserRole) == rnc:
-                    self.assertEqual(item.text(), nombres[rnc])
+                    self.assertEqual(item.text(), "")
+                    self.assertEqual(self.ventana._celda(fila, 1).text(), nombres[rnc])
                     rect = self.ventana.tabla.visualItemRect(item)
                     QTest.mouseClick(
                         self.ventana.tabla.viewport(), Qt.MouseButton.LeftButton,

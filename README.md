@@ -27,11 +27,13 @@ opción independiente, desmarcada por defecto.
 
 Los RNC siguen almacenados como lista de texto en `config_rnc.json`, o en
 `config_rncs.json` si el primero no existe. Los nombres se guardan por RNC en
-`config_nombres.json`. Conserva ambos: uno contiene los RNC y el otro sus
-nombres. Solo necesitas una de las dos variantes de la lista de RNC; si están
-las dos, se usa `config_rnc.json`. Estos archivos contienen información de clientes:
-protégelos y haz copias de seguridad apropiadas. Las claves del administrador
-de credenciales requieren su propia estrategia de respaldo.
+`config_nombres.json`. Si no existe ninguno de los archivos de lista, la
+aplicación carga los RNC desde las claves de `config_nombres.json`. Si hay una
+lista, esta determina qué contribuyentes aparecen y sus nombres se buscan en el
+archivo de nombres. Solo necesitas una de las dos variantes de la lista; si
+están las dos, se usa `config_rnc.json`. Estos archivos contienen información
+de clientes: protégelos y haz copias de seguridad apropiadas. Las claves del
+administrador de credenciales requieren su propia estrategia de respaldo.
 
 Aunque `.gitignore` excluye estos archivos, `config_rnc.json` ya está bajo
 seguimiento de Git en este repositorio; ignorarlo no lo retira del seguimiento
