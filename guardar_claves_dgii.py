@@ -10,7 +10,13 @@ Uso: ``python guardar_claves_dgii.py``
 
 import csv
 import sys
+import os
 import keyring
+import io
+
+# Configurar stdout para soportar Unicode
+if sys.stdout.encoding != 'utf-8':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', newline='')
 
 SERVICIO = "dgii_ofv"
 ARCHIVO_CSV = "credenciales.csv"
@@ -18,7 +24,7 @@ ARCHIVO_CSV = "credenciales.csv"
 
 def main():
     try:
-        with open(ARCHIVO_CSV, encoding="utf-8") as f:
+        with open(ARCHIVO_CSV, encoding="utf-8-sig") as f:
             filas = list(csv.DictReader(f))
     except FileNotFoundError:
         print(f"❌ No se encontró {ARCHIVO_CSV}.")
@@ -45,6 +51,15 @@ def main():
         guardadas += 1
 
     print(f"\nProceso completado. Se guardaron {guardadas} claves en el keyring.")
+    
+    # Eliminar el archivo CSV después de guardar las claves
+    try:
+        os.remove(ARCHIVO_CSV)
+        print(f"🗑️  Archivo {ARCHIVO_CSV} eliminado de forma segura.")
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"⚠️  No se pudo eliminar {ARCHIVO_CSV}: {e}")
 
 
 if __name__ == "__main__":
